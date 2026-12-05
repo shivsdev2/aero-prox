@@ -1,5 +1,4 @@
-"""
-CSV flight history logger for aero-prox.
+"""CSV flight history logger for aero-prox.
 
 Writes every flight seen during tracking to a timestamped CSV file
 for post-hoc analysis.
@@ -8,9 +7,9 @@ for post-hoc analysis.
 import csv
 import time
 from pathlib import Path
+from typing import Self
 
-# Default output directory for log files.
-DEFAULT_LOG_DIR = Path("flight_logs")
+from src.constants import DEFAULT_LOG_DIR
 
 
 def _ensure_log_dir(log_dir: Path) -> None:
@@ -46,6 +45,10 @@ class FlightLogger:
         logger = FlightLogger("Birsa Munda Airport")
         logger.log(timestamp, flight_id, callsign, ...)
         logger.close()
+
+    Or as a context manager:
+        with FlightLogger("Birsa Munda Airport") as logger:
+            logger.log(...)
     """
 
     def __init__(self, airport_name: str, log_dir: Path | str | None = None) -> None:
@@ -55,8 +58,17 @@ class FlightLogger:
         filename = _build_filename(airport_name)
         self._filepath = self._log_dir / filename
 
+        self._file: csv._writer | None = None
+        self._writer: csv.writer | None = None
+        self._closed = False
+
+        # Open file and write headers if new
+        self._open_file()
+
+    def _open_file(self) -> None:
+        """Open the CSV file and initialize writer."""
         file_exists = self._filepath.exists()
-        self._file = open(self._filepath, "a", newline="")  # noqa: SIM115
+        self._file = open(self._filepath, "a", newline="", encoding="utf-8")  # noqa: SIM115
         self._writer = csv.writer(self._file)
 
         if not file_exists:
@@ -79,6 +91,12 @@ class FlightLogger:
         incline_label: str,
     ) -> None:
         """Write a single flight observation row to the CSV."""
+        if self._closed:
+            raise RuntimeError("Cannot log to closed FlightLogger")
+
+        if self._writer is None:
+            self._open_file()
+
         self._writer.writerow(
             [
                 timestamp,
@@ -91,12 +109,26 @@ class FlightLogger:
                 incline_label,
             ]
         )
-        self._file.flush()
+        if self._file:
+            self._file.flush()
 
     def close(self) -> None:
         """Close the underlying CSV file."""
-        if not self._file.closed:
+        if not self._closed and self._file is not None:
             self._file.close()
+            self._closed = True
+            self._file = None
+            self._writer = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
 
     def __del__(self) -> None:
-        self.close()
+        # Fallback cleanup - not guaranteed to run
+        try:
+            self.close()
+        except Exception:
+            pass

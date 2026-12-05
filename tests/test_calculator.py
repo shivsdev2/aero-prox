@@ -11,11 +11,9 @@ import math
 import time
 
 from src.calculator import (
-    ANGLE_THRESHOLD_DEG,
-    NM_TO_FT,
     compute_incline_angle,
-    previous_altitudes,
 )
+from src.constants import ANGLE_THRESHOLD_DEG, NM_TO_FT
 
 
 class TestComputeInclineAngle:
@@ -51,8 +49,8 @@ class TestComputeInclineAngle:
         # Simulate a 3-second gap with a tiny altitude change via module state
         import src.calculator as calc
 
-        now = time.time()
-        calc.previous_altitudes[flight_id] = (now - 3, 30000)
+        now = time.monotonic()
+        calc._previous_altitudes[flight_id] = (now - 3, 30000)
         # 1 ft change over 3 seconds at 400 kt => ~2025 ft horizontal, angle ≈ 0.028°
         angle, label = compute_incline_angle(flight_id, 30001, 400)
         assert label == "Level flight"
@@ -129,8 +127,10 @@ class TestComputeInclineAngle:
         """
         flight_id = "formula_check"
         # Manually set previous_altitudes to simulate a 3-second gap
-        now = time.time()
-        previous_altitudes[flight_id] = (now - 3, 30000)
+        now = time.monotonic()
+        import src.calculator as calc
+
+        calc._previous_altitudes[flight_id] = (now - 3, 30000)
 
         angle, label = compute_incline_angle(flight_id, 31000, 400)
         assert angle is not None

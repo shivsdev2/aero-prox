@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [2.1.1] - 2026-12-05
+
+### Fixed
+- Memory leak in altitude cache (bounded LRU with eviction)
+- Resource leaks in flight logger (context manager + proper cleanup)
+- Module-level global state in tracker (encapsulated in FlightTracker class)
+- Duplicate constants across modules (centralized in constants.py)
+
+### Changed
+- Compass direction lookup: O(n) linear → O(log n) binary search
+- Time source: time.time() → time.monotonic() for interval calculations
+- Tracker API: dependency injection for testability
+
 ## [2.1.0] - 2026-07-11
 
 ### Added

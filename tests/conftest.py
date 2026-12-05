@@ -54,7 +54,9 @@ def mock_airportsdata():
 @pytest.fixture
 def mock_fr_api():
     """Mock the FlightRadar24API instance used in tracker.py."""
-    with patch("src.tracker.fr_api") as mock_api:
+    with patch("src.tracker.FlightRadar24API") as mock_api_class:
+        mock_api = MagicMock()
+        mock_api_class.return_value = mock_api
         yield mock_api
 
 
@@ -81,9 +83,9 @@ def reset_calculator_state():
     Reset the module-level `previous_altitudes` dict before every test
     so that tests don't leak state into each other.
     """
-    import src.calculator as calc
+    from src.calculator import reset_calculator_state
 
-    calc.previous_altitudes.clear()
+    reset_calculator_state()
     yield
 
 
@@ -93,8 +95,6 @@ def reset_tracker_state():
     Reset tracker module-level state (seen_flight_ids, first_loop) before
     every test so that tests don't leak state into each other.
     """
-    import src.tracker as tracker
-
-    tracker.seen_flight_ids.clear()
-    tracker.first_loop = True
+    # The tracker state is now encapsulated in FlightTracker class.
+    # Tests that need a clean state should create a new FlightTracker instance.
     yield

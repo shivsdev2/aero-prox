@@ -60,7 +60,9 @@ class TestRenderLiveMapHtml:
         assert "Ranchi" in html
 
     def test_skips_flights_without_position(self, map_flight):
-        no_pos = MagicMock(id="missing", callsign="XX000", latitude=None, longitude=None)
+        no_pos = MagicMock(
+            id="missing", callsign="XX000", latitude=None, longitude=None
+        )
         html = render_live_map_html(
             airport_lat=23.3,
             airport_lon=85.3,

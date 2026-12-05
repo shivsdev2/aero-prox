@@ -1,5 +1,4 @@
-"""
-Interactive live map for aero-prox.
+"""Interactive live map for aero-prox.
 
 Writes a self-contained HTML file (Leaflet via CDN) on each poll cycle,
 showing the target airport, tracking-radius circle, and live aircraft markers.
@@ -9,8 +8,7 @@ import html
 import json
 from pathlib import Path
 
-DEFAULT_MAP_PATH = Path("live_map.html")
-REFRESH_SECONDS = 3
+from src.constants import DEFAULT_MAP_PATH, REFRESH_SECONDS
 
 
 def _flight_marker_data(flight) -> dict | None:
@@ -67,8 +65,12 @@ def render_live_map_html(
         "flights": markers,
         "timestamp": timestamp,
     }
+    # JSON encode with HTML-safe escaping
+    config_json = json.dumps(config, ensure_ascii=False)
     config_json = (
-        json.dumps(config).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        config_json.replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
     )
 
     safe_airport_name = html.escape(airport_name)
@@ -181,12 +183,13 @@ class LiveMap:
 
     def update(self, flights: list, timestamp: str) -> None:
         """Regenerate the HTML map for the current flight snapshot."""
-        html = render_live_map_html(
+        html_content = render_live_map_html(
             airport_lat=self._airport_lat,
             airport_lon=self._airport_lon,
             airport_name=self._airport_name,
             radius_meters=self._radius_meters,
             flights=flights,
             timestamp=timestamp,
+            refresh_seconds=REFRESH_SECONDS,
         )
-        self._filepath.write_text(html, encoding="utf-8")
+        self._filepath.write_text(html_content, encoding="utf-8")

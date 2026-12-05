@@ -2,11 +2,11 @@
 Unit tests for src.tracker.
 
 Tests cover:
-- play_alert(): Windows vs non-Windows behaviour
-- _get_flight_details(): successful detail lookup, fallback on failure
-- _poll_once(): no flights, flights detected, new flight detection
+- FlightTracker.play_alert(): Windows vs non-Windows behaviour
+- FlightTracker._get_flight_details(): successful detail lookup, fallback on failure
+- FlightTracker._poll_once(): no flights, flights detected, new flight detection
 - run_tracking(): bounds creation, loop behaviour (limited via side_effect)
-- Module-level state management (seen_flight_ids, first_loop)
+- FlightTracker state management (seen_flight_ids, first_loop)
 """
 
 from unittest.mock import MagicMock, patch
@@ -14,9 +14,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.tracker import (
-    _get_flight_details,
-    _poll_once,
-    play_alert,
+    FlightTracker,
     run_tracking,
 )
 
@@ -33,13 +31,15 @@ class TestPlayAlert:
             patch("src.tracker.IS_WINDOWS", True),
             patch.object(src.tracker, "winsound", mock_winsound, create=True),
         ):
-            play_alert()
+            tracker = FlightTracker()
+            tracker.play_alert()
             mock_winsound.MessageBeep.assert_called_once()
 
     @patch("src.tracker.IS_WINDOWS", False)
     def test_non_windows_bell(self, capsys):
         """On non-Windows, play_alert should print the terminal bell character."""
-        play_alert()
+        tracker = FlightTracker()
+        tracker.play_alert()
         captured = capsys.readouterr()
         assert captured.out == "\a"
 
@@ -50,20 +50,22 @@ class TestGetFlightDetails:
     def test_successful_detail_lookup(self, mock_fr_api, mock_flight):
         """When get_flight_details succeeds, details are extracted correctly."""
         mock_fr_api.get_flight_details.return_value = MagicMock()
-        name, dep, acft, alt, incline = _get_flight_details(mock_flight)
-        assert name == "AI123"
-        assert dep == "Indira Gandhi International Airport"
-        assert acft == "Boeing 737-800"
-        assert alt == 35000
+        tracker = FlightTracker(api=mock_fr_api)
+        details = tracker._get_flight_details(mock_flight)
+        assert details.name == "AI123"
+        assert details.departure_airport == "Indira Gandhi International Airport"
+        assert details.aircraft_type == "Boeing 737-800"
+        assert details.altitude == 35000
 
     def test_fallback_on_failure(self, mock_fr_api, mock_flight):
         """When get_flight_details raises, fallback fields are used."""
         mock_fr_api.get_flight_details.side_effect = RuntimeError("API error")
-        name, dep, acft, alt, incline = _get_flight_details(mock_flight)
-        assert name == "AI123"  # falls back to flight.number
-        assert dep == "DEL"  # falls back to origin_airport_iata
-        assert acft == "B738"  # falls back to aircraft_code
-        assert alt == 35000
+        tracker = FlightTracker(api=mock_fr_api)
+        details = tracker._get_flight_details(mock_flight)
+        assert details.name == "AI123"  # falls back to flight.number
+        assert details.departure_airport == "DEL"  # falls back to origin_airport_iata
+        assert details.aircraft_type == "B738"  # falls back to aircraft_code
+        assert details.altitude == 35000
 
     def test_fallback_handles_missing_attributes(self, mock_fr_api):
         """Fallback should handle flights missing basic attributes gracefully."""
@@ -74,10 +76,11 @@ class TestGetFlightDetails:
         del minimal_flight.ground_speed
 
         mock_fr_api.get_flight_details.side_effect = RuntimeError("API error")
-        name, dep, acft, alt, incline = _get_flight_details(minimal_flight)
+        tracker = FlightTracker(api=mock_fr_api)
+        details = tracker._get_flight_details(minimal_flight)
         # Should not crash; altitude defaults to 0
-        assert dep == "Unknown"
-        assert acft == "Unknown"
+        assert details.departure_airport == "Unknown"
+        assert details.aircraft_type == "Unknown"
 
 
 class TestPollOnce:
@@ -86,7 +89,8 @@ class TestPollOnce:
     def test_no_flights(self, mock_fr_api, capsys):
         """When no flights are returned, an appropriate message should be printed."""
         mock_fr_api.get_flights.return_value = []
-        _poll_once(
+        tracker = FlightTracker(api=mock_fr_api)
+        tracker._poll_once(
             MagicMock(), 23.3, 85.3, "Test Airport", 5000, user_lat=23.3, user_lon=85.3
         )
         captured = capsys.readouterr()
@@ -97,7 +101,8 @@ class TestPollOnce:
         """When flights are returned, their details should be printed."""
         mock_fr_api.get_flights.return_value = [mock_flight]
         mock_fr_api.get_flight_details.return_value = MagicMock()
-        _poll_once(
+        tracker = FlightTracker(api=mock_fr_api)
+        tracker._poll_once(
             MagicMock(), 23.3, 85.3, "Test Airport", 5000, user_lat=23.3, user_lon=85.3
         )
         captured = capsys.readouterr()
@@ -106,12 +111,19 @@ class TestPollOnce:
 
     def test_new_flight_detected(self, mock_fr_api, mock_flight, capsys):
         """A flight not in seen_flight_ids after first loop should trigger an alert."""
-        with patch("src.tracker.send_notification"):
+        with patch("src.tracker.FlightTracker.send_notification"):
             # First poll: populate seen_flight_ids
             mock_fr_api.get_flights.return_value = [mock_flight]
             mock_fr_api.get_flight_details.return_value = MagicMock()
-            _poll_once(
-                MagicMock(), 23.3, 85.3, "Test Airport", 5000, user_lat=23.3, user_lon=85.3
+            tracker = FlightTracker(api=mock_fr_api)
+            tracker._poll_once(
+                MagicMock(),
+                23.3,
+                85.3,
+                "Test Airport",
+                5000,
+                user_lat=23.3,
+                user_lon=85.3,
             )
 
             # Second poll with a different flight
@@ -128,8 +140,14 @@ class TestPollOnce:
             )
             mock_fr_api.get_flights.return_value = [new_flight]
             captured = capsys.readouterr()  # discard first poll output
-            _poll_once(
-                MagicMock(), 23.3, 85.3, "Test Airport", 5000, user_lat=23.3, user_lon=85.3
+            tracker._poll_once(
+                MagicMock(),
+                23.3,
+                85.3,
+                "Test Airport",
+                5000,
+                user_lat=23.3,
+                user_lon=85.3,
             )
             captured = capsys.readouterr()
             assert "New flight entered radius" in captured.out
@@ -138,8 +156,9 @@ class TestPollOnce:
     def test_api_error_propagates(self, mock_fr_api):
         """_poll_once does not catch API errors - they propagate to run_tracking."""
         mock_fr_api.get_flights.side_effect = RuntimeError("Network error")
+        tracker = FlightTracker(api=mock_fr_api)
         with pytest.raises(RuntimeError, match="Network error"):
-            _poll_once(
+            tracker._poll_once(
                 MagicMock(),
                 23.3,
                 85.3,
@@ -152,15 +171,16 @@ class TestPollOnce:
     def test_new_flight_alert_plays_sound(self, mock_fr_api, mock_flight):
         """When a new flight is detected, play_alert should be called."""
         # This is tricky because play_alert is called inline.
-        # We can verify it via the module's play_alert reference.
+        # We can verify it via the tracker's play_alert reference.
         with (
-            patch("src.tracker.play_alert") as mock_alert,
-            patch("src.tracker.send_notification"),
+            patch.object(FlightTracker, "play_alert") as mock_alert,
+            patch.object(FlightTracker, "send_notification"),
         ):
             # First poll: populate seen
             mock_fr_api.get_flights.return_value = [mock_flight]
             mock_fr_api.get_flight_details.return_value = MagicMock()
-            _poll_once(
+            tracker = FlightTracker(api=mock_fr_api)
+            tracker._poll_once(
                 MagicMock(),
                 23.3,
                 85.3,
@@ -179,7 +199,7 @@ class TestPollOnce:
             new_flight.ground_speed = 300
 
             mock_fr_api.get_flights.return_value = [new_flight]
-            _poll_once(
+            tracker._poll_once(
                 MagicMock(),
                 23.3,
                 85.3,
@@ -208,8 +228,9 @@ class TestRunTracking:
 
         with (
             patch("src.tracker.time.sleep"),
-            patch("src.tracker._poll_once", side_effect=stop_after_one),
+            patch("src.tracker.FlightTracker._poll_once", side_effect=stop_after_one),
             patch("src.tracker.FlightLogger"),  # avoid actual file I/O
+            patch("src.tracker.LiveMap"),  # avoid actual file I/O
         ):
             try:
                 run_tracking(23.3, 85.3, "Test", 5000)
@@ -231,8 +252,9 @@ class TestRunTracking:
 
         with (
             patch("src.tracker.time.sleep"),
-            patch("src.tracker._poll_once", side_effect=raise_then_stop),
+            patch("src.tracker.FlightTracker._poll_once", side_effect=raise_then_stop),
             patch("src.tracker.FlightLogger"),  # avoid actual file I/O
+            patch("src.tracker.LiveMap"),  # avoid actual file I/O
         ):
             try:
                 run_tracking(23.3, 85.3, "Test", 5000)
