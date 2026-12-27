@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,6 +22,7 @@ GITHUB_API = os.getenv(
 MAX_DIFF_CHARS = 45000
 MAX_FILES = 40
 MAX_COMMENTS = 20
+MAX_OPENROUTER_ATTEMPTS = 3
 
 GITHUB_API_VERSION = "2022-11-28"
 
@@ -322,27 +324,40 @@ def call_openrouter(pr, files):
         method="POST"
     )
 
-    try:
-        with urllib.request.urlopen(request, timeout=120) as response:
-            result = json.loads(
-                response.read().decode("utf-8")
+    for attempt in range(MAX_OPENROUTER_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                result = json.loads(
+                    response.read().decode("utf-8")
+                )
+
+        except urllib.error.HTTPError as error:
+            details = error.read().decode("utf-8", errors="replace")
+            raise RuntimeError(
+                f"OpenRouter error {error.code}: {details[:1000]}"
+            ) from None
+
+        choices = result.get("choices", [])
+
+        if not choices:
+            raise RuntimeError("OpenRouter returned no choices")
+
+        content = choices[0].get("message", {}).get("content")
+
+        if isinstance(content, str) and content.strip():
+            break
+
+        if attempt + 1 == MAX_OPENROUTER_ATTEMPTS:
+            raise RuntimeError(
+                "AI returned no text response after "
+                f"{MAX_OPENROUTER_ATTEMPTS} attempts"
             )
 
-    except urllib.error.HTTPError as error:
-        details = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"OpenRouter error {error.code}: {details[:1000]}"
-        ) from None
-
-    choices = result.get("choices", [])
-
-    if not choices:
-        raise RuntimeError("OpenRouter returned no choices")
-
-    content = choices[0].get("message", {}).get("content")
-
-    if not isinstance(content, str):
-        raise RuntimeError("AI returned no text response")
+        print(
+            "OpenRouter returned no text response; "
+            f"retrying ({attempt + 1}/{MAX_OPENROUTER_ATTEMPTS})..."
+        )
+        time.sleep(2 ** attempt)
 
     # Remove optional Markdown JSON fences.
     content = re.sub(
