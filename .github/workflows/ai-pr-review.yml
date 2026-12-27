@@ -46,4 +46,4 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           OPENROUTER_MODEL: openrouter/free
-        run: python .github/scripts/ai_pr_review.py
+        run: python -u .github/scripts/ai_pr_review.py
