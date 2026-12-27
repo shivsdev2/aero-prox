@@ -32,5 +32,5 @@ COMPASS_DIRECTIONS = (
     ("N", 348.75, 360.0),
 )
 
-# Maximum entries to keep in caches to prevent memory leaks
+# Maximum entries to keep in caches, to prevent memory issue and leaks.
 MAX_CACHE_ENTRIES = 1000
